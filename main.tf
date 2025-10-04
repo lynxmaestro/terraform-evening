@@ -45,3 +45,71 @@ resource "aws_subnet" "private" {
   }
 }
 
+resource "aws_nat_gateway" "nat" {
+  allocation_id = aws_eip.nat.id
+  subnet_id     = aws_subnet.public1[1].id
+
+  tags = {
+    Name = "gw NAT"
+  }
+
+  # To ensure proper ordering, it is recommended to add an explicit dependency
+  # on the Internet Gateway for the VPC.
+  depends_on = [aws_internet_gateway.igw]
+}
+
+resource "aws_eip" "nat" {
+  domain = "vpc"
+}
+
+resource "aws_route_table" "public" {
+  vpc_id = aws_vpc.main.id
+
+  route {
+    cidr_block = "0.0.0.0/0"
+    gateway_id = aws_internet_gateway.igw.id
+  }
+
+  route {
+    cidr_block = var.main_network
+    gateway_id = "local"
+  }
+  tags = {
+    Name    = "${var.project_name}-${var.project_env}-publicRT"
+    project = var.project_name
+    env     = var.project_env
+  }
+}
+
+
+resource "aws_route_table" "private" {
+  vpc_id = aws_vpc.main.id
+
+  route {
+    cidr_block     = "0.0.0.0/0"
+    nat_gateway_id = aws_nat_gateway.nat.id
+  }
+
+  route {
+    cidr_block = var.main_network
+    gateway_id = "local"
+  }
+
+  tags = {
+    Name    = "${var.project_name}-${var.project_env}-privateRT"
+    project = var.project_name
+    env     = var.project_env
+  }
+}
+
+resource "aws_route_table_association" "pub" {
+  count          = 3
+  subnet_id      = aws_subnet.public1[count.index].id
+  route_table_id = aws_route_table.public.id
+}
+
+resource "aws_route_table_association" "private" {
+  count          = 3
+  subnet_id      = aws_subnet.private[count.index].id
+  route_table_id = aws_route_table.private.id
+}
